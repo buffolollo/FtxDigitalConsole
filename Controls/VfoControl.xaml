@@ -1,0 +1,106 @@
+<UserControl x:Class="FtxDigitalConsole.Controls.VfoControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             MinHeight="188" Focusable="True">
+
+    <Border Style="{StaticResource CardBorder}" Padding="18,14">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="74"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Frequency display + status badges -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="MhzBlock" Text="{Binding MhzText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource FreqDigit}"
+                               MouseLeftButtonDown="Digit_Click" Tag="0" ToolTip="MHz - 10 kHz step"/>
+                    <TextBlock Text="." Style="{StaticResource FreqSeparator}"/>
+                    <TextBlock x:Name="KhzBlock" Text="{Binding KhzText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource FreqDigit}"
+                               MouseLeftButtonDown="Digit_Click" Tag="1" ToolTip="kHz - 1 kHz step"/>
+                    <TextBlock Text="." Style="{StaticResource FreqSeparator}"/>
+                    <TextBlock x:Name="HzBlock" Text="{Binding HzText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource FreqDigit}"
+                               MouseLeftButtonDown="Digit_Click" Tag="2" ToolTip="Hz - 100 Hz step"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource Badge}" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="BAND " Style="{StaticResource BadgeText}"/>
+                            <TextBlock Text="{Binding BandText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource BadgeText}"
+                                       Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Badge}" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="MODE " Style="{StaticResource BadgeText}"/>
+                            <TextBlock Text="{Binding ModeText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource BadgeText}"
+                                       Foreground="{StaticResource AmberBrush}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Badge}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="STEP " Style="{StaticResource BadgeText}"/>
+                            <TextBlock Text="{Binding StepText, RelativeSource={RelativeSource AncestorType=UserControl}}" Style="{StaticResource BadgeText}"
+                                       Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- Tuning scale -->
+            <Border Grid.Row="1" Margin="0,10,0,8" Background="#FF0E1424"
+                    BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="8">
+                <Grid>
+                    <Canvas x:Name="StripCanvas" ClipToBounds="True" Focusable="True"
+                            AutomationProperties.Name="Tuning scale"
+                            AutomationProperties.AutomationId="TuningStrip"
+                            MouseWheel="Strip_MouseWheel"
+                            MouseLeftButtonDown="Strip_MouseDown"
+                            MouseMove="Strip_MouseMove"
+                            MouseLeftButtonUp="Strip_MouseUp"
+                            MouseLeave="Strip_MouseLeave"
+                            Cursor="SizeWE"/>
+                    <Border IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                            Width="2" Background="{StaticResource AccentBrush}" Opacity="0.9"/>
+                    <TextBlock Text="SCROLL - DRAG - ARROWS" IsHitTestVisible="False"
+                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,4"
+                               Style="{StaticResource BadgeText}" Opacity="0.55"/>
+                </Grid>
+            </Border>
+
+            <!-- Step selectors and band presets -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="1 Hz" Tag="1" Click="Step_Click" Style="{StaticResource StepButton}" Margin="0,0,6,0"/>
+                    <Button Content="10 Hz" Tag="10" Click="Step_Click" Style="{StaticResource StepButton}" Margin="0,0,6,0"/>
+                    <Button Content="100 Hz" Tag="100" Click="Step_Click" Style="{StaticResource StepButton}" Margin="0,0,6,0"/>
+                    <Button Content="1 kHz" Tag="1000" Click="Step_Click" Style="{StaticResource StepButton}" Margin="0,0,6,0"/>
+                    <Button Content="10 kHz" Tag="10000" Click="Step_Click" Style="{StaticResource StepButton}"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="80m" Tag="3600000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="40m" Tag="7106000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="30m" Tag="10136000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="20m" Tag="14074000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="17m" Tag="18086000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="15m" Tag="21074000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="10m" Tag="28074000" Click="Preset_Click" Style="{StaticResource PresetButton}"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>
