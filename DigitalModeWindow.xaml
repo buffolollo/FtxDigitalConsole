@@ -1,0 +1,314 @@
+<Window x:Class="FtxDigitalConsole.DigitalModeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FT8 / FT4 Transceiver - FTX Digital Console" Icon="Assets/app-icon.png" Height="920" Width="1280"
+        MinHeight="700" MinWidth="1060" Background="{StaticResource BgBrush}">
+
+    <Window.Resources>
+        <Style x:Key="CompactGhost" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Padding" Value="7,4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CompactPrimary" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CompactDanger" TargetType="Button" BasedOn="{StaticResource DangerButton}">
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CompactTextBox" TargetType="TextBox" BasedOn="{StaticResource DarkTextBox}">
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Height" Value="26"/>
+        </Style>
+
+        <Style x:Key="DecodeRowStyle" TargetType="DataGridRow">
+            <Setter Property="Background" Value="#FF101828"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RowKind}" Value="CQ">
+                    <Setter Property="Background" Value="#FF3A3520"/>
+                    <Setter Property="Foreground" Value="#FFFFE9A8"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding RowKind}" Value="73">
+                    <Setter Property="Background" Value="#FF1E3A2A"/>
+                    <Setter Property="Foreground" Value="#FFB9F5C8"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Status -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="8,6" Margin="0,0,0,8" Background="#FF121A2B">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource Badge}" Background="#FF1C2C44" Margin="0,0,8,0">
+                        <TextBlock x:Name="ModeText" Text="FT8" Style="{StaticResource BadgeText}"
+                                   Foreground="{StaticResource AccentBrush}" FontWeight="Bold"/>
+                    </Border>
+                    <CheckBox x:Name="AutoScrollCheck" Content="Auto-scroll" IsChecked="True"
+                              Foreground="{StaticResource TextBrush}" FontSize="11" Margin="8,0,0,0"
+                              VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="DIAL" Style="{StaticResource BadgeText}" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="FreqText" Text="7.128.000" FontFamily="Cascadia Mono, Consolas, monospace"
+                               FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusText" Text="idle" Style="{StaticResource BadgeText}"
+                               Width="180" TextAlignment="Right" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="ClockText" Text="00:00:00" Style="{StaticResource BadgeText}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Decode panes -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="Band Activity" Style="{StaticResource HeadingText}"
+                               Foreground="{StaticResource AccentBrush}" Margin="4,0,0,4"/>
+                    <DataGrid x:Name="DecodeGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" CanUserAddRows="False" CanUserDeleteRows="False"
+                              SelectionMode="Single" GridLinesVisibility="None" Background="#FF0B1020"
+                              Foreground="{StaticResource TextBrush}" BorderThickness="0"
+                              RowStyle="{StaticResource DecodeRowStyle}"
+                              FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12"
+                              VerticalScrollBarVisibility="Auto" MouseDoubleClick="DecodeGrid_MouseDoubleClick">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="UTC" Binding="{Binding ReceivedAt, StringFormat=HHmmss}" Width="62"/>
+                            <DataGridTextColumn Header="dB" Binding="{Binding Snr}" Width="38"/>
+                            <DataGridTextColumn Header="DT" Binding="{Binding TimeSec, StringFormat=0.0}" Width="42"/>
+                            <DataGridTextColumn Header="Freq" Binding="{Binding OffsetHz, StringFormat={}{0:F0}}" Width="52"/>
+                            <DataGridTemplateColumn Header="Message" Width="*" MinWidth="260">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Message}" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasMyCall}" Value="True">
+                                                            <Setter Property="Foreground" Value="#FF6CFF8A"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,0,0,4">
+                        <TextBlock Text="Rx Frequency" Style="{StaticResource HeadingText}" Foreground="{StaticResource AccentBrush}"/>
+                        <TextBlock x:Name="RxFilterText" Text="1500 Hz" Style="{StaticResource BadgeText}"
+                                   Foreground="{StaticResource AmberBrush}" Margin="10,2,0,0"/>
+                        <CheckBox x:Name="HoldRxCheck" Content="Hold Rx" Foreground="{StaticResource TextBrush}"
+                                  FontSize="11" Margin="14,2,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <DataGrid x:Name="RxGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" CanUserAddRows="False" CanUserDeleteRows="False"
+                              SelectionMode="Single" GridLinesVisibility="None" Background="#FF0B1020"
+                              Foreground="{StaticResource TextBrush}" BorderThickness="0"
+                              RowStyle="{StaticResource DecodeRowStyle}"
+                              FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12"
+                              VerticalScrollBarVisibility="Auto" MouseDoubleClick="DecodeGrid_MouseDoubleClick">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="UTC" Binding="{Binding ReceivedAt, StringFormat=HHmmss}" Width="62"/>
+                            <DataGridTextColumn Header="dB" Binding="{Binding Snr}" Width="38"/>
+                            <DataGridTextColumn Header="DT" Binding="{Binding TimeSec, StringFormat=0.0}" Width="42"/>
+                            <DataGridTextColumn Header="Freq" Binding="{Binding OffsetHz, StringFormat={}{0:F0}}" Width="52"/>
+                            <DataGridTemplateColumn Header="Message" Width="*" MinWidth="260">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Message}" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasMyCall}" Value="True">
+                                                            <Setter Property="Foreground" Value="#FF6CFF8A"/>
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Rx filters -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorder}" Padding="6,4" Margin="0,8,0,8">
+            <StackPanel x:Name="FilterBar" Orientation="Horizontal" VerticalAlignment="Center"/>
+        </Border>
+
+        <!-- Receive controls -->
+        <Border Grid.Row="3" Style="{StaticResource CardBorder}" Padding="8,6" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Input" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox x:Name="InputCombo" Width="260" Style="{StaticResource DarkComboBox}" Margin="0,0,12,0"/>
+                <TextBlock Text="Mode" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox x:Name="ModeCombo" Width="84" Style="{StaticResource DarkComboBox}" Margin="0,0,12,0"
+                          SelectionChanged="ModeCombo_SelectionChanged">
+                    <ComboBoxItem Content="FT8" Tag="FT8" IsSelected="True"/>
+                    <ComboBoxItem Content="FT4" Tag="FT4"/>
+                </ComboBox>
+                <Button x:Name="StartButton" Content="START" Style="{StaticResource CompactPrimary}" Width="88"
+                        Margin="0,0,6,0" Click="Start_Click"/>
+                <Button x:Name="StopButton" Content="STOP" Style="{StaticResource CompactGhost}" Width="78"
+                        Margin="0,0,6,0" IsEnabled="False" Click="Stop_Click"/>
+                <Button Content="CLEAR" Style="{StaticResource CompactGhost}" Width="78" Margin="0,0,6,0" Click="Clear_Click"/>
+                <Button Content="Close" Style="{StaticResource CompactGhost}" Width="78" Click="Close_Click"/>
+            </StackPanel>
+        </Border>
+
+        <!-- QSO + TX messages -->
+        <Border Grid.Row="4" Style="{StaticResource CardBorder}" Padding="8,6" Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="360"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="QSO" Style="{StaticResource HeadingText}" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,4"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="82"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="82"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="My call" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="MyCallText" Grid.Column="1" Text="IU3SJD" Style="{StaticResource CompactTextBox}"
+                                 Margin="0,0,6,4"/>
+                        <TextBlock Grid.Column="2" Text="My grid" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="MyGridText" Grid.Column="3" Text="JN65FQ" Style="{StaticResource CompactTextBox}"
+                                 Margin="0,0,0,4"/>
+
+                        <TextBlock Grid.Row="1" Text="DX call" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="DxCallText" Grid.Row="1" Grid.Column="1" Style="{StaticResource CompactTextBox}"
+                                 Margin="0,0,6,4"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="DX grid" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="DxGridText" Grid.Row="1" Grid.Column="3" Style="{StaticResource CompactTextBox}"
+                                 Margin="0,0,0,4"/>
+
+                        <TextBlock Grid.Row="2" Text="Report" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <TextBox x:Name="ReportText" Grid.Row="2" Grid.Column="1" Text="-10" Style="{StaticResource CompactTextBox}"
+                                 Margin="0,0,6,0"/>
+                        <Button x:Name="GenerateButton" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2"
+                                Content="Generate Std Msgs" Style="{StaticResource CompactGhost}" Height="26"
+                                Click="Generate_Click" Margin="0,0,0,0"/>
+                    </Grid>
+                    <TextBlock x:Name="QsoStatusText" Text="CQ: None" Style="{StaticResource BadgeText}"
+                               Foreground="{StaticResource AmberBrush}" Margin="0,6,0,0"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                    <TextBlock Text="Tx messages (double-click a decode to reply)" Style="{StaticResource HeadingText}"
+                               Foreground="{StaticResource AccentBrush}" Margin="0,0,0,4"/>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="Tx1Text" Grid.Row="0" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,3"/>
+                        <TextBox x:Name="Tx2Text" Grid.Row="0" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,3"/>
+                        <TextBox x:Name="Tx3Text" Grid.Row="1" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,3"/>
+                        <TextBox x:Name="Tx4Text" Grid.Row="1" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,3"/>
+                        <TextBox x:Name="Tx5Text" Grid.Row="2" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,0"/>
+                        <TextBox x:Name="Tx6Text" Grid.Row="2" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,0"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- TX controls -->
+        <Border Grid.Row="5" Style="{StaticResource CardBorder}" Padding="8,6" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Output" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox x:Name="OutputCombo" Width="260" Style="{StaticResource DarkComboBox}" Margin="0,0,14,0"/>
+                <Button x:Name="EnableTxButton" Content="ENABLE TX" Style="{StaticResource CompactPrimary}" Width="112"
+                        Margin="0,0,6,0" Click="EnableTx_Click"/>
+                <Button x:Name="HaltTxButton" Content="HALT TX" Style="{StaticResource CompactDanger}" Width="100"
+                        Margin="0,0,14,0" Click="HaltTx_Click"/>
+                <CheckBox x:Name="AutoSeqCheck" Content="Auto Seq" IsChecked="True" Foreground="{StaticResource TextBrush}"
+                          FontSize="12" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <Button Content="Reply to selected" Style="{StaticResource CompactGhost}" Width="152"
+                        Click="Reply_Click" Margin="0,0,8,0"/>
+                <TextBlock Text="ARM TX on main window required" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </Border>
+
+        <!-- UTC strip -->
+        <Border Grid.Row="6" Style="{StaticResource CardBorder}" Padding="6,4" Margin="0,0,0,8" Background="#FF080C14">
+            <Grid>
+                <TextBlock x:Name="UtcClock" Text="2026 Nov 27   12:27:47" FontFamily="Cascadia Mono, Consolas, monospace"
+                           FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource AmberBrush}"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <TextBlock x:Name="DecodeCountText" Text="0 decodes" Style="{StaticResource BadgeText}"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            </Grid>
+        </Border>
+
+        <!-- Log -->
+        <Border Grid.Row="7" Style="{StaticResource CardBorder}" Padding="6" Height="60">
+            <TextBox x:Name="LogText" IsReadOnly="True" Background="Transparent" Foreground="{StaticResource MutedBrush}"
+                     BorderThickness="0" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="11"
+                     VerticalScrollBarVisibility="Auto"/>
+        </Border>
+    </Grid>
+</Window>

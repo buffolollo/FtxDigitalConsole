@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace FtxDigitalConsole.ViewModels;
 
-public sealed class MainViewModel : ObservableObject
+public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly AudioEngine _audio = new();
@@ -38,7 +38,14 @@ public sealed class MainViewModel : ObservableObject
     private bool _isMonitoring;
     private bool _monitorActiveBeforeVoice;
     private bool _isCatConnected;
+    private bool _autoMode = true;
+    private string _activeVfo = "A";
     private AudioClip? _selectedRecording;
+    private CancellationTokenSource? _frequencyPollCts;
+    private long _pollSuppressUntilMs;
+
+    private const int PollIntervalMs = 500;
+    private const int TuneSuppressMs = 1500;
 
     public MainViewModel()
     {
@@ -51,6 +58,7 @@ public sealed class MainViewModel : ObservableObject
         ConnectCatCommand = new RelayCommand(_ => ConnectCat(), _ => !IsCatConnected);
         DisconnectCatCommand = new RelayCommand(_ => DisconnectCat(), _ => IsCatConnected);
         QueryFrequencyCommand = new RelayCommand(_ => QueryFrequency(), _ => IsCatConnected);
+        SetModeCommand = new RelayCommand(p => SetModeManually(p?.ToString() ?? "USB"));
         StartRecordingCommand = new RelayCommand(_ => StartRecording(), _ => !IsRecording && !IsMonitoring && InputDevices.Count > 0);
         StopRecordingCommand = new RelayCommand(_ => StopRecording(), _ => IsRecording);
         ChooseFileCommand = new RelayCommand(_ => ChooseFile());
@@ -65,6 +73,7 @@ public sealed class MainViewModel : ObservableObject
         StopVoiceCommand = new RelayCommand(_ => StopVoice(), _ => IsRouting);
         HaltCommand = new RelayCommand(_ => Halt(), _ => IsPttOn || IsPlaying || IsRouting || IsRecording);
         OpenWaterfallCommand = new RelayCommand(_ => OpenWaterfallRequested?.Invoke());
+        OpenDigitalModeCommand = new RelayCommand(_ => OpenDigitalModeRequested?.Invoke());
 
         RefreshDevices();
         RefreshRecordings();
@@ -78,6 +87,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ConnectCatCommand { get; }
     public RelayCommand DisconnectCatCommand { get; }
     public RelayCommand QueryFrequencyCommand { get; }
+    public RelayCommand SetModeCommand { get; }
     public RelayCommand StartRecordingCommand { get; }
     public RelayCommand StopRecordingCommand { get; }
     public RelayCommand ChooseFileCommand { get; }
@@ -92,9 +102,19 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand StopVoiceCommand { get; }
     public RelayCommand HaltCommand { get; }
     public RelayCommand OpenWaterfallCommand { get; }
+    public RelayCommand OpenDigitalModeCommand { get; }
 
     /// <summary>Wired by the view: opens the standalone waterfall window.</summary>
     public Action? OpenWaterfallRequested { get; set; }
+
+    /// <summary>Wired by the view: opens the standalone FT8/FT4 decoder window.</summary>
+    public Action? OpenDigitalModeRequested { get; set; }
+
+    /// <summary>Raised whenever the dial frequency changes, including from CAT.</summary>
+    public event Action<long>? FrequencyChanged;
+
+    /// <summary>Raised whenever LSB/USB changes, including from CAT.</summary>
+    public event Action<string>? ModeChanged;
 
     public string FrequencyPort { get => _frequencyPort; set => SetProperty(ref _frequencyPort, value); }
     public int FrequencyBaud { get => _frequencyBaud; set => SetProperty(ref _frequencyBaud, value); }
@@ -111,6 +131,7 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _frequencyHz, value))
             {
                 DialFrequency = $"{value / 1_000_000.0:F6} MHz";
+                FrequencyChanged?.Invoke(value);
             }
         }
     }
@@ -132,7 +153,48 @@ public sealed class MainViewModel : ObservableObject
             }
         }
     }
-    public string Mode { get => _mode; set => SetProperty(ref _mode, value); }
+    public string Mode
+    {
+        get => _mode;
+        set
+        {
+            string mode = NormalizeMode(value);
+            if (SetProperty(ref _mode, mode))
+            {
+                ModeChanged?.Invoke(mode);
+            }
+        }
+    }
+
+    public bool AutoMode
+    {
+        get => _autoMode;
+        set
+        {
+            if (SetProperty(ref _autoMode, value) && value)
+            {
+                ApplyMode(BandPlan.ModeForFrequency(_frequencyHz), true);
+            }
+        }
+    }
+
+    /// <summary>A = main VFO (FA), B = sub VFO (FB).</summary>
+    public string ActiveVfo
+    {
+        get => _activeVfo;
+        set
+        {
+            if (SetProperty(ref _activeVfo, value))
+            {
+                _cat.Vfo = value == "B" ? 'B' : 'A';
+                if (IsCatConnected)
+                {
+                    QueryFrequency();
+                }
+            }
+        }
+    }
+
     public string LogText { get => _logText; set => SetProperty(ref _logText, value); }
 
     public int SelectedInput
@@ -267,6 +329,16 @@ public sealed class MainViewModel : ObservableObject
             _cat.Connect(FrequencyPort, FrequencyBaud, PttPort, PttBaud);
             IsCatConnected = true;
             QueryFrequency();
+            if (_autoMode)
+            {
+                ApplyMode(BandPlan.ModeForFrequency(_frequencyHz), true);
+            }
+            else
+            {
+                ApplyMode(_cat.QueryMode(), false);
+            }
+
+            StartFrequencyPolling();
         }
         catch (Exception ex)
         {
@@ -282,34 +354,178 @@ public sealed class MainViewModel : ObservableObject
             StopVoice();
         }
 
+        StopFrequencyPolling();
         _cat.Disconnect();
         IsCatConnected = false;
         IsPttOn = false;
         AppendLog("CAT disconnected.");
     }
 
+    private static string NormalizeMode(string? mode)
+        => string.Equals(mode, "LSB", StringComparison.OrdinalIgnoreCase) ? "LSB" : "USB";
+
+    /// <summary>Apply a mode change and optionally send it to the radio (FT0;/FT1;).</summary>
+    private void ApplyMode(string mode, bool sendToRadio)
+    {
+        string normalized = NormalizeMode(mode);
+        if (sendToRadio)
+        {
+            _pollSuppressUntilMs = Environment.TickCount64 + TuneSuppressMs;
+        }
+
+        if (SetProperty(ref _mode, normalized))
+        {
+            ModeChanged?.Invoke(normalized);
+        }
+
+        if (sendToRadio && IsCatConnected)
+        {
+            _cat.SetMode(normalized);
+            AppendLog($"Mode -> {normalized}");
+        }
+    }
+
+    /// <summary>Manual mode switch: also disables band-based automatic mode.</summary>
+    public void SetModeManually(string mode)
+    {
+        _autoMode = false;
+        OnPropertyChanged(nameof(AutoMode));
+        ApplyMode(mode, true);
+    }
+
+    /// <summary>FT8/FT4 are always USB, on every band. Called when the digital
+    /// page opens or starts so band-based LSB selection cannot interfere.</summary>
+    public void ForceUsbForDigital() => SetModeManually("USB");
+
+    private static bool TryParseFrequency(string answer, out long hz)
+    {
+        hz = 0;
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            return false;
+        }
+
+        // Accept only a clean FA/FB reply: exactly nine frequency digits and
+        // nothing else. Concatenating digits from a mode/status reply could
+        // otherwise produce a bogus 100+ MHz frequency.
+        string reply = answer.Trim();
+        bool isFa = reply.StartsWith("FA", StringComparison.OrdinalIgnoreCase);
+        bool isFb = reply.StartsWith("FB", StringComparison.OrdinalIgnoreCase);
+        if ((!isFa && !isFb) || reply.Length != 12 || reply[^1] != ';')
+        {
+            return false;
+        }
+
+        string digits = reply.Substring(2, 9);
+        if (!digits.All(char.IsDigit))
+        {
+            return false;
+        }
+
+        return long.TryParse(digits, out hz) && hz >= 30_000 && hz <= 470_000_000;
+    }
+
     private void QueryFrequency()
     {
         string answer = _cat.QueryFrequency();
-        if (string.IsNullOrWhiteSpace(answer))
+        if (TryParseFrequency(answer, out long hz))
+        {
+            FrequencyHz = hz;
+        }
+        else if (!string.IsNullOrWhiteSpace(answer))
+        {
+            DialFrequency = answer;
+        }
+        else
         {
             AppendLog("No frequency answer from CAT.");
             return;
         }
 
-        string digits = new(answer.Where(char.IsDigit).ToArray());
-        if (digits.Length >= 7)
+        AppendLog($"Dial: {DialFrequency}");
+    }
+
+    /// <summary>Background CAT polling so turning the radio's VFO updates the app.</summary>
+    private void StartFrequencyPolling()
+    {
+        StopFrequencyPolling();
+        _frequencyPollCts = new CancellationTokenSource();
+        _ = Task.Run(() => PollFrequencyAsync(_frequencyPollCts.Token));
+        AppendLog($"Auto dial: polling CAT every {PollIntervalMs} ms.");
+    }
+
+    private void StopFrequencyPolling()
+    {
+        CancellationTokenSource? cts = _frequencyPollCts;
+        _frequencyPollCts = null;
+        if (cts is null)
         {
-            long hz = long.Parse(digits);
-            FrequencyHz = hz;
-            DialFrequency = $"{hz / 1_000_000.0:F6} MHz";
-        }
-        else
-        {
-            DialFrequency = answer;
+            return;
         }
 
-        AppendLog($"Dial: {DialFrequency}");
+        cts.Cancel();
+        cts.Dispose();
+    }
+
+    private async Task PollFrequencyAsync(CancellationToken token)
+    {
+        int cycle = 0;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(PollIntervalMs, token).ConfigureAwait(false);
+
+                if (!IsCatConnected || IsPttOn || IsRouting || IsPlaying)
+                {
+                    continue;
+                }
+
+                if (Environment.TickCount64 < _pollSuppressUntilMs)
+                {
+                    continue;
+                }
+
+                bool frequencyChanged = false;
+                if (TryParseFrequency(_cat.QueryFrequency(), out long hz) && hz != _frequencyHz)
+                {
+                    _ui.Invoke(() =>
+                    {
+                        if (Environment.TickCount64 < _pollSuppressUntilMs || hz == _frequencyHz)
+                        {
+                            return;
+                        }
+
+                        FrequencyHz = hz;
+                        AppendLog($"Radio VFO -> {hz / 1_000_000.0:F6} MHz");
+                    });
+                    frequencyChanged = true;
+                }
+
+                // Follow the band convention when auto mode is on; otherwise
+                // mirror the radio's own LSB/USB selection.
+                if (frequencyChanged && _autoMode)
+                {
+                    _ui.Invoke(() => ApplyMode(BandPlan.ModeForFrequency(_frequencyHz), true));
+                }
+                else if (++cycle % 4 == 0)
+                {
+                    string reported = _cat.QueryMode();
+                    if (!string.IsNullOrWhiteSpace(reported) && !_autoMode)
+                    {
+                        _ui.Invoke(() => ApplyMode(reported, false));
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"CAT polling stopped: {ex.Message}");
+        }
     }
 
     private void StartRecording()
@@ -510,6 +726,9 @@ public sealed class MainViewModel : ObservableObject
         SetPtt(false);
     }
 
+    /// <summary>PTT hook for the FT8/FT4 transmitter (still respects ARM TX).</summary>
+    public void SetPttForDigital(bool on) => SetPtt(on);
+
     private void SetPtt(bool on)
     {
         if (on && !IsTxArmed)
@@ -549,19 +768,33 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Called by the VFO control when the user requests a tune.</summary>
     public void TuneFromUi(long hz)
     {
+        // Ignore CAT answers while the user is tuning so the poller cannot
+        // fight a drag or a pending SetFrequency command.
+        _pollSuppressUntilMs = Environment.TickCount64 + TuneSuppressMs;
         FrequencyHz = hz;
         if (IsCatConnected)
         {
             _cat.SetFrequency(hz);
+            if (_autoMode)
+            {
+                ApplyMode(BandPlan.ModeForFrequency(hz), true);
+            }
         }
         else
         {
-            AppendLog($"Preview tune {hz / 1_000_000.0:F6} MHz (CAT not connected).");
+            if (_autoMode)
+            {
+                Mode = BandPlan.ModeForFrequency(hz);
+            }
+
+            AppendLog($"Preview tune {hz / 1_000_000.0:F6} MHz {Mode} (CAT not connected).");
         }
     }
 
     /// <summary>Called by the VFO control when the tuning step changes.</summary>
     public void SetStep(long stepHz) => AppendLog($"Tuning step - {stepHz} Hz");
+
+    public void Dispose() => StopFrequencyPolling();
 
     private void AppendLog(string line)
     {

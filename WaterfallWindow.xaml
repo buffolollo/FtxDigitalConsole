@@ -24,10 +24,14 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="TUNE" Style="{StaticResource StepButton}" Width="64" Margin="0,0,10,0"/>
-                    <Border Style="{StaticResource Badge}" Background="#FF1C2C44" Margin="0,0,10,0">
+                    <Border Style="{StaticResource Badge}" Background="#FF1C2C44" Margin="0,0,6,0">
                         <TextBlock x:Name="ModeText" Text="USB" Style="{StaticResource BadgeText}"
                                    Foreground="{StaticResource AccentBrush}" FontWeight="Bold"/>
                     </Border>
+                    <Button Content="LSB" Style="{StaticResource GhostButton}" Width="46" Height="26"
+                            Padding="0" Margin="0,0,4,0" Click="ModeLsb_Click"/>
+                    <Button Content="USB" Style="{StaticResource GhostButton}" Width="46" Height="26"
+                            Padding="0" Margin="0,0,10,0" Click="ModeUsb_Click"/>
                     <Border Style="{StaticResource Badge}" Margin="0,0,10,0">
                         <TextBlock Text="FIL1" Style="{StaticResource BadgeText}"/>
                     </Border>
@@ -65,22 +69,25 @@
                 <Canvas x:Name="ScopeCanvas" ClipToBounds="True" Background="#FF0A111F"/>
                 <Border IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
                         Background="#990B1020" CornerRadius="4" Padding="6,3" Margin="6">
-                    <TextBlock Text="SPECTRUM SCOPE        CENTER        Grid  5k/10dB"
+                    <TextBlock x:Name="GridBadge" Text="SPECTRUM SCOPE        CENTER        Grid  1k/10dB"
                                Style="{StaticResource BadgeText}"/>
                 </Border>
             </Grid>
         </Border>
 
-        <!-- Waterfall with time on Y and frequency on X -->
+        <!-- Waterfall with time on Y and frequency on X. Bitmap is drawn 1:1
+             at device-pixel resolution; NearestNeighbour avoids resampling. -->
         <Border Grid.Row="2" Style="{StaticResource CardBorder}" Padding="4">
-            <Grid>
-                <Image x:Name="WaterfallImage" Stretch="Fill"/>
+            <Grid x:Name="WaterfallHost" ClipToBounds="True" SnapsToDevicePixels="True">
+                <Image x:Name="WaterfallImage" Stretch="None" SnapsToDevicePixels="True"
+                       RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                 <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" ClipToBounds="True">
                     <Border x:Name="CenterLine" Width="1" Background="#FF2DD4BF" Opacity="0.8"
                             Canvas.Left="0" Canvas.Top="0"/>
                 </Canvas>
                 <Canvas x:Name="AxisCanvas" Height="24" VerticalAlignment="Bottom"
-                        IsHitTestVisible="False" ClipToBounds="True"/>
+                        IsHitTestVisible="False" ClipToBounds="True"
+                        TextOptions.TextFormattingMode="Display" SnapsToDevicePixels="True"/>
                 <Border IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Background="#990B1020" CornerRadius="4" Padding="6,3" Margin="6">
                     <TextBlock Text="TIME -" Style="{StaticResource BadgeText}"/>
@@ -134,7 +141,7 @@
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
                             HorizontalAlignment="Center">
                     <TextBlock Text="GAIN" Style="{StaticResource BadgeText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <Slider x:Name="GainSlider" Minimum="0.4" Maximum="3" Value="0.9" Width="150"
+                    <Slider x:Name="GainSlider" Minimum="0.4" Maximum="3" Value="1.0" Width="150"
                             VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}"/>
                     <TextBlock x:Name="StatusText" Text="idle" Style="{StaticResource BadgeText}"
                                Width="86" Margin="12,0,0,0" TextAlignment="Right"/>

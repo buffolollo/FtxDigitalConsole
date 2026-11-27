@@ -14,6 +14,8 @@ public sealed class CatController : IDisposable
     private SerialPort? _pttPort;
 
     public Action<string>? Log { get; set; }
+    /// <summary>Which VFO the FA/FB commands address (Yaesu A = main, B = sub).</summary>
+    public char Vfo { get; set; } = 'A';
     public bool IsConnected => _frequencyPort?.IsOpen == true || _pttPort?.IsOpen == true;
     public bool IsPttOn { get; private set; }
 
@@ -74,7 +76,10 @@ public sealed class CatController : IDisposable
         }
     }
 
-    public string QueryFrequency() => Query("FA;");
+    private string FrequencyCommand => Vfo == 'B' ? "FB;" : "FA;";
+    private string FrequencyPrefix => Vfo == 'B' ? "FB" : "FA";
+
+    public string QueryFrequency() => Query(FrequencyCommand);
 
     /// <summary>Set the main VFO frequency in Hz (FTX-1 uses 9 digits).</summary>
     public bool SetFrequency(long hz)
@@ -95,11 +100,11 @@ public sealed class CatController : IDisposable
 
             try
             {
-                string command = $"FA{hz:D9};";
+                string command = $"{FrequencyPrefix}{hz:D9};";
                 _frequencyPort.DiscardInBuffer();
                 _frequencyPort.Write(command);
                 Thread.Sleep(180);
-                string answer = Query("FA;");
+                string answer = Query(FrequencyCommand);
                 Log?.Invoke($"CAT tune {command} - {answer}");
                 return !string.IsNullOrWhiteSpace(answer);
             }
@@ -111,7 +116,69 @@ public sealed class CatController : IDisposable
         }
     }
 
-    public string QueryMode() => Query("FN;"); // read mode via FN; (FTX-1 answer contains mode code)
+    /// <summary>
+    /// Read the Yaesu operating mode. The command is MD0; (not FT;): the
+    /// answer is MD01;=LSB, MD02;=USB, MD03;=CW, MD04;=FM, MD05;=AM etc.
+    /// </summary>
+    public string QueryMode()
+    {
+        string answer = Query("MD0;");
+        string digits = new(answer.Where(char.IsDigit).ToArray());
+        if (digits.Length == 0 || !int.TryParse(digits[^1].ToString(), out int code))
+        {
+            return string.Empty;
+        }
+
+        return code switch
+        {
+            1 => "LSB",
+            2 => "USB",
+            3 => "CW",
+            4 => "FM",
+            5 => "AM",
+            7 => "CW-R",
+            _ => string.Empty
+        };
+    }
+
+    /// <summary>Set LSB (MD01;) or USB (MD02;) on the radio.</summary>
+    public bool SetMode(string mode)
+    {
+        string command = mode.Trim().ToUpperInvariant() switch
+        {
+            "LSB" => "MD01;",
+            "USB" => "MD02;",
+            _ => string.Empty
+        };
+
+        if (command.Length == 0)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_frequencyPort is null || !_frequencyPort.IsOpen)
+            {
+                return false;
+            }
+
+            try
+            {
+                _frequencyPort.DiscardInBuffer();
+                _frequencyPort.Write(command);
+                Thread.Sleep(150);
+                string answer = Query("MD0;");
+                Log?.Invoke($"CAT mode {command} - {answer}");
+                return !string.IsNullOrWhiteSpace(answer);
+            }
+            catch (Exception ex)
+            {
+                Log?.Invoke($"CAT mode failed: {ex.Message}");
+                return false;
+            }
+        }
+    }
 
     public bool SetPtt(bool on)
     {

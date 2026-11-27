@@ -59,6 +59,8 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Waterfall" Style="{StaticResource GhostButton}" Width="100"
                             Command="{Binding OpenWaterfallCommand}" Margin="0,0,10,0"/>
+                    <Button Content="FT8 / FT4" Style="{StaticResource GhostButton}" Width="100"
+                            Command="{Binding OpenDigitalModeCommand}" Margin="0,0,10,0"/>
                     <CheckBox Content="ARM TX" IsChecked="{Binding IsTxArmed}"
                               Foreground="{StaticResource TextBrush}" VerticalAlignment="Center"
                               Margin="0,0,16,0" FontSize="12"/>
@@ -101,6 +103,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="80"/>
@@ -116,8 +119,23 @@
                                      Style="{StaticResource DarkTextBox}" Width="84" Margin="0,0,6,0"/>
                             <TextBox Text="{Binding FrequencyBaud, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource DarkTextBox}" Width="70" Margin="0,0,10,0"/>
+                            <ComboBox SelectedValue="{Binding ActiveVfo}" SelectedValuePath="Content"
+                                      Width="54" Style="{StaticResource DarkComboBox}"
+                                      Margin="0,0,8,0" ToolTip="CAT VFO (A = main, B = sub)">
+                                <ComboBoxItem Content="A"/>
+                                <ComboBoxItem Content="B"/>
+                            </ComboBox>
                             <Button Content="Query dial" Style="{StaticResource GhostButton}"
                                     Command="{Binding QueryFrequencyCommand}" Padding="12,6"/>
+                        </StackPanel>
+                        <TextBlock Grid.Row="2" Text="Mode" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button Content="LSB" Style="{StaticResource GhostButton}" Width="56" Margin="0,0,6,0"
+                                    Command="{Binding SetModeCommand}" CommandParameter="LSB"/>
+                            <Button Content="USB" Style="{StaticResource GhostButton}" Width="56" Margin="0,0,12,0"
+                                    Command="{Binding SetModeCommand}" CommandParameter="USB"/>
+                            <CheckBox Content="Auto by band" IsChecked="{Binding AutoMode}"
+                                      Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" FontSize="12"/>
                         </StackPanel>
                     </Grid>
 

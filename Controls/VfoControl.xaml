@@ -93,7 +93,7 @@
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="80m" Tag="3600000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
-                    <Button Content="40m" Tag="7106000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
+                    <Button Content="40m" Tag="7074000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
                     <Button Content="30m" Tag="10136000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
                     <Button Content="20m" Tag="14074000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
                     <Button Content="17m" Tag="18086000" Click="Preset_Click" Style="{StaticResource PresetButton}" Margin="0,0,6,0"/>
