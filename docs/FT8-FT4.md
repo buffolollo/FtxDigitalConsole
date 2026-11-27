@@ -27,9 +27,9 @@ the two windows may be open at a time because both need the radio's audio input.
   slot, listen in the next. With FT8 this is a 15 s transmit followed by a 15 s
   listen; with FT4 it is 7.5 s + 7.5 s. The listening slot is required to hear
   answers.
-- While idle the loop repeats `CQ IU3SJD JN65`. When a station answers, Auto Seq
-  selects the next message from the QSO state; **HALT TX** stops playback and
-  releases PTT immediately.
+- While idle the loop repeats `CQ <MYCALL> <GRID4>`. When a station answers,
+  Auto Seq selects the next message from the QSO state; **HALT TX** stops
+  playback and releases PTT immediately.
 - PTT is asserted through the same CAT-2 port as the main console and still
   requires **ARM TX** on the main window.
 - Audio is generated at 1500 Hz with GFSK (BT 2.0 for FT8, BT 1.0 for FT4) and
@@ -50,8 +50,9 @@ generates the standard messages and sends the grid reply (Tx1).
 
 ## Limitations
 
-- My call/grid default to `IU3SJD` / `JN65FQ`; only the first four grid
-  characters fit in a 77-bit message, so `JN65` is transmitted.
+- Your callsign and grid are entered in the **Operator** fields on the main
+  window and saved to a local `config.json` next to the executable. Nothing is
+  hardcoded. Only the first four grid characters fit in a 77-bit message.
 - FT8/FT4 are always USB on every band. Opening or starting the page forces USB
   and disables band-based LSB selection. The page never changes the CAT VFO
   frequency.

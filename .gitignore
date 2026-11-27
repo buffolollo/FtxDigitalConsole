@@ -6,6 +6,9 @@ publish/
 *.pdb
 *.exe
 
+# Local operator identity (never commit)
+config.json
+
 # Temporary files
 .tmp/
 *.tmp

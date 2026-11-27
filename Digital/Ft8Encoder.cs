@@ -27,7 +27,7 @@ public static class Ft8Encoder
     /// Encode a text message into the channel tone sequence.
     /// FT8 tones are 0..7, FT4 tones are 0..3.
     /// </summary>
-    /// <param name="message">Message text (e.g. "CQ IU3SJD JN65FQ", "IU3SJD W1ABC -10", or free text).</param>
+    /// <param name="message">Message text (e.g. "CQ N0CALL AA00", "N0CALL W1ABC -10", or free text).</param>
     /// <param name="protocol">FT8 (79 tones) or FT4 (105 tones).</param>
     /// <returns>The channel symbols; 79 bytes for FT8, 105 bytes for FT4.</returns>
     /// <exception cref="ArgumentException">The text cannot be packed into a 77-bit payload.</exception>

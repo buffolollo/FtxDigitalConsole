@@ -9,7 +9,7 @@ Application icon: `Assets/app-icon.ico` (source PNG: `Assets/app-icon.png`).
 The icon is set as both the executable icon and each window icon.
 
 Detailed guides: [documentation index](docs/README.md) ·
-[FT8 / FT4](docs/FT8-FT4.md) · [CAT control](docs/CAT.md) ·
+[FT8 / FT4](docs/FT8-FT4.md) · [local config](docs/CONFIG.md) · [CAT control](docs/CAT.md) ·
 [spectrum / waterfall](docs/SPECTRUM-WATERFALL.md) ·
 [build & publish](docs/BUILD.md).
 
@@ -71,8 +71,10 @@ Detailed guides: [documentation index](docs/README.md) ·
   waveform at 1500 Hz, and **HALT TX** stops immediately. While idle it repeats
   CQ automatically; when a station answers, Auto Seq advances through report,
   R report, RR73 and 73, then returns to CQ.
-  My call/grid default to `IU3SJD` / `JN65FQ` (only the 4-character grid fits
-  in a 77-bit message). FT8/FT4 are always USB on every band, so opening or
+  Your call/grid are entered in the **Operator** fields and stored in a local
+  `config.json` next to the executable (gitignored); no operator details are
+  compiled into the app. Only the first four grid characters fit in a 77-bit
+  message. FT8/FT4 are always USB on every band, so opening or
   starting the digital page forces USB (band-based LSB is disabled); the 40 m
   VFO preset is 7.074 MHz. This page does not change the CAT VFO frequency.
   The codec is a C# port of the MIT-licensed

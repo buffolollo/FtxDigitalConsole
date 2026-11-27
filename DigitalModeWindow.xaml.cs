@@ -47,7 +47,7 @@ public partial class DigitalModeWindow : Window
 
     public DigitalModeWindow(int inputIndex, int outputIndex, long frequencyHz, string mode,
         Action? onClosed, Action<bool>? setPtt, Func<bool>? canTransmit = null,
-        Action? forceUsb = null)
+        Action? forceUsb = null, string myCall = "", string myGrid = "")
     {
         InitializeComponent();
         _onClosed = onClosed;
@@ -97,8 +97,10 @@ public partial class DigitalModeWindow : Window
         UtcClock.Text = now.ToString("yyyy MMM dd    HH:mm:ss");
         _clock.Start();
 
+        MyCallText.Text = (myCall ?? string.Empty).Trim().ToUpperInvariant();
+        MyGridText.Text = (myGrid ?? string.Empty).Trim().ToUpperInvariant();
         GenerateStandardMessages();
-        AppendLog("FT8/FT4 transceiver ready. My call IU3SJD, grid JN65FQ.");
+        AppendLog($"FT8/FT4 transceiver ready. Operator: {MyCall} {MyGrid} (from config.json).");
         _forceUsb?.Invoke(); // FT8/FT4 are USB on every band
         AppendLog("Digital mode: USB forced (FT8/FT4 are always USB).");
     }
@@ -276,8 +278,10 @@ public partial class DigitalModeWindow : Window
     private void GenerateStandardMessages()
     {
         // WSJT-X 77-bit standard messages (FT8/FT4): the DX call comes first.
-        string my = MyCall;
-        string grid = MyGrid.Length >= 4 ? MyGrid[..4] : MyGrid; // only 4 grid chars fit in 77 bits
+        string my = MyCall.Length > 0 ? MyCall : "N0CALL";
+        string grid = MyGrid.Length >= 4 ? MyGrid[..4] : (MyGrid.Length > 0 ? MyGrid : "AA00"); // 77-bit messages hold 4 grid chars
+        if (MyCall.Length == 0 || MyGrid.Length == 0)
+            AppendLog("Set your callsign and grid in the main window Operator fields.");
         string dx = DxCallText.Text.Trim().ToUpperInvariant();
         string report = FormatReport(ReportText.Text.Trim());
 
@@ -525,6 +529,14 @@ public partial class DigitalModeWindow : Window
     }
 
     public void UpdateMode(string mode) { /* FT8/FT4 selection is local */ }
+
+    /// <summary>Apply operator identity changes from the main window config.</summary>
+    public void UpdateOperator(string call, string grid)
+    {
+        MyCallText.Text = (call ?? string.Empty).Trim().ToUpperInvariant();
+        MyGridText.Text = (grid ?? string.Empty).Trim().ToUpperInvariant();
+        GenerateStandardMessages();
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 

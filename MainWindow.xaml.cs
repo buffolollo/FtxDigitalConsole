@@ -30,6 +30,7 @@ public partial class MainWindow : Window
             _waterfall?.UpdateMode(mode);
             _digital?.UpdateMode(mode);
         };
+        viewModel.OperatorChanged += (call, grid) => _digital?.UpdateOperator(call, grid);
         Closing += (_, _) => viewModel.Dispose();
 
         viewModel.OpenWaterfallRequested = () =>
@@ -83,7 +84,7 @@ public partial class MainWindow : Window
                         viewModel.ResumeMonitorAfterWaterfall();
                     }
                 }, on => viewModel.SetPttForDigital(on), () => viewModel.IsTxArmed,
-                () => viewModel.ForceUsbForDigital());
+                () => viewModel.ForceUsbForDigital(), viewModel.MyCall, viewModel.MyGrid);
             _digital = window;
             window.Show();
         };

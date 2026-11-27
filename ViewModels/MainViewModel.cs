@@ -15,6 +15,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _ui = Application.Current.Dispatcher;
     private readonly AudioEngine _audio = new();
     private readonly CatController _cat = new();
+    private readonly OperatorConfig _operator = OperatorConfig.Load();
     private string _logText = string.Empty;
     private string _filePath = string.Empty;
     private string _dialFrequency = "-";
@@ -22,6 +23,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private long _stepHz = 1_000;
     private double _volume = 0.8;
     private string _mode = "USB";
+    private string _myCall;
+    private string _myGrid;
     private string _frequencyPort = "COM4";
     private int _frequencyBaud = 38400;
     private string _pttPort = "COM5";
@@ -53,6 +56,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _cat.Log = AppendLog;
         _audio.Volume = (float)_volume;
         _audio.SetUiDispatcher(action => _ui.Invoke(action));
+        _myCall = _operator.Callsign;
+        _myGrid = _operator.Grid;
 
         RefreshDevicesCommand = new RelayCommand(_ => RefreshDevices());
         ConnectCatCommand = new RelayCommand(_ => ConnectCat(), _ => !IsCatConnected);
@@ -116,6 +121,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Raised whenever LSB/USB changes, including from CAT.</summary>
     public event Action<string>? ModeChanged;
 
+    /// <summary>Raised when the locally stored operator call/grid changes.</summary>
+    public event Action<string, string>? OperatorChanged;
+
     public string FrequencyPort { get => _frequencyPort; set => SetProperty(ref _frequencyPort, value); }
     public int FrequencyBaud { get => _frequencyBaud; set => SetProperty(ref _frequencyBaud, value); }
     public string PttPort { get => _pttPort; set => SetProperty(ref _pttPort, value); }
@@ -164,6 +172,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 ModeChanged?.Invoke(mode);
             }
         }
+    }
+
+    /// <summary>Operator identity from local config.json (never committed).</summary>
+    public string MyCall
+    {
+        get => _myCall;
+        set
+        {
+            string call = (value ?? string.Empty).Trim().ToUpperInvariant();
+            if (SetProperty(ref _myCall, call))
+            {
+                SaveOperator();
+            }
+        }
+    }
+
+    public string MyGrid
+    {
+        get => _myGrid;
+        set
+        {
+            string grid = (value ?? string.Empty).Trim().ToUpperInvariant();
+            if (SetProperty(ref _myGrid, grid))
+            {
+                SaveOperator();
+            }
+        }
+    }
+
+    private void SaveOperator()
+    {
+        _operator.Callsign = _myCall;
+        _operator.Grid = _myGrid;
+        _operator.Save();
+        OperatorChanged?.Invoke(_myCall, _myGrid);
     }
 
     public bool AutoMode
