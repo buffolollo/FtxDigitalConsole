@@ -23,6 +23,170 @@
             <Setter Property="Height" Value="26"/>
         </Style>
 
+        <!-- Tx Message Selector Styles -->
+        <Style x:Key="TxMsgSelectorButton" TargetType="RadioButton">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="GroupName" Value="TxMessageGroup"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid x:Name="Root" Width="24" Height="24">
+                            <!-- Outer ring -->
+                            <Ellipse x:Name="OuterRing" Stroke="{StaticResource BorderBrushSoft}" StrokeThickness="2" 
+                                     Fill="Transparent" Width="20" Height="20"/>
+                            <!-- Inner fill (when selected/active) -->
+                            <Ellipse x:Name="InnerFill" Width="12" Height="12" Fill="{StaticResource AccentBrush}" 
+                                     Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="InnerScale" ScaleX="0" ScaleY="0"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <!-- Active glow pulse -->
+                            <Ellipse x:Name="ActiveGlow" Stroke="{StaticResource AccentBrush}" StrokeThickness="2"
+                                     Width="22" Height="22" Opacity="0">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="GlowScale" ScaleX="1" ScaleY="1"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <!-- Manual select indicator -->
+                            <TextBlock x:Name="ManualBadge" Text="M" FontSize="8" FontWeight="Bold" 
+                                       Foreground="{StaticResource AmberBrush}" Opacity="0"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <!-- Selected (active for TX) - use Trigger for animations -->
+                            <Trigger Property="IsChecked" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="InnerFill" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                                            <DoubleAnimation Storyboard.TargetName="InnerScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <BackEase Amplitude="0.3"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="InnerScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <BackEase Amplitude="0.3"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <ColorAnimation Storyboard.TargetName="OuterRing" Storyboard.TargetProperty="Stroke.Color" To="{StaticResource AccentColor}" Duration="0:0:0.15"/>
+                                            <DoubleAnimation Storyboard.TargetName="OuterRing" Storyboard.TargetProperty="StrokeThickness" To="2.5" Duration="0:0:0.15"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="InnerFill" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="InnerScale" Storyboard.TargetProperty="ScaleX" To="0" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="InnerScale" Storyboard.TargetProperty="ScaleY" To="0" Duration="0:0:0.1"/>
+                                            <ColorAnimation Storyboard.TargetName="OuterRing" Storyboard.TargetProperty="Stroke.Color" To="{StaticResource BorderColorSoft}" Duration="0:0:0.1"/>
+                                            <DoubleAnimation Storyboard.TargetName="OuterRing" Storyboard.TargetProperty="StrokeThickness" To="2" Duration="0:0:0.1"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <!-- Active TX state (pulsing glow) - use separate DataTriggers for True/False -->
+                            <DataTrigger Binding="{Binding IsActiveTx, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="ActiveGlow" Storyboard.TargetProperty="Opacity" From="0" To="0.6" Duration="0:0:0.8" AutoReverse="True"/>
+                                            <DoubleAnimation Storyboard.TargetName="GlowScale" Storyboard.TargetProperty="ScaleX" From="1" To="1.2" Duration="0:0:0.8" AutoReverse="True"/>
+                                            <DoubleAnimation Storyboard.TargetName="GlowScale" Storyboard.TargetProperty="ScaleY" From="1" To="1.2" Duration="0:0:0.8" AutoReverse="True"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsActiveTx, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="False">
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ActiveGlow" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
+                                            <DoubleAnimation Storyboard.TargetName="GlowScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.2"/>
+                                            <DoubleAnimation Storyboard.TargetName="GlowScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                            <!-- Manual override indicator -->
+                            <DataTrigger Binding="{Binding IsManualSelect, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                                <Setter TargetName="ManualBadge" Property="Opacity" Value="1"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsManualSelect, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="False">
+                                <Setter TargetName="ManualBadge" Property="Opacity" Value="0"/>
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="OuterRing" Property="Stroke" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="OuterRing" Property="StrokeThickness" Value="2.5"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="OuterRing" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Active TX TextBox highlight -->
+        <Style x:Key="TxMsgTextBox" TargetType="TextBox" BasedOn="{StaticResource CompactTextBox}">
+            <Setter Property="Margin" Value="0,0,4,3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect x:Name="GlowEffect" Color="{StaticResource AccentColor}" 
+                                                  BlurRadius="12" ShadowDepth="0" Opacity="0"/>
+                            </Border.Effect>
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="1.5"/>
+                            </Trigger>
+                            <!-- Active TX state - use separate DataTriggers for True/False -->
+                            <DataTrigger Binding="{Binding IsActiveTx, RelativeSource={RelativeSource AncestorType=TextBox}}" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#1A2DD4BF"/>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="GlowEffect" Storyboard.TargetProperty="Opacity" To="0.4" Duration="0:0:0.2"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsActiveTx, RelativeSource={RelativeSource AncestorType=TextBox}}" Value="False">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderBrushSoft}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="GlowEffect" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.3"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="DecodeRowStyle" TargetType="DataGridRow">
             <Setter Property="Background" Value="#FF101828"/>
             <Style.Triggers>
@@ -253,8 +417,12 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                    <TextBlock Text="Tx messages (double-click a decode to reply)" Style="{StaticResource HeadingText}"
-                               Foreground="{StaticResource AccentBrush}" Margin="0,0,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <TextBlock Text="Tx messages (double-click a decode to reply)" Style="{StaticResource HeadingText}"
+                                   Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="  [●] Active / Select Next Msg" Style="{StaticResource MutedText}" 
+                                   VerticalAlignment="Center" Margin="10,0,0,0"/>
+                    </StackPanel>
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -262,15 +430,41 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="28"/>  <!-- Selector column -->
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="28"/>  <!-- Selector column -->
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="Tx1Text" Grid.Row="0" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,3"/>
-                        <TextBox x:Name="Tx2Text" Grid.Row="0" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,3"/>
-                        <TextBox x:Name="Tx3Text" Grid.Row="1" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,3"/>
-                        <TextBox x:Name="Tx4Text" Grid.Row="1" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,3"/>
-                        <TextBox x:Name="Tx5Text" Grid.Row="2" Grid.Column="0" Style="{StaticResource CompactTextBox}" Margin="0,0,4,0"/>
-                        <TextBox x:Name="Tx6Text" Grid.Row="2" Grid.Column="1" Style="{StaticResource CompactTextBox}" Margin="4,0,0,0"/>
+
+                        <!-- Row 0: Tx1 (left) | Tx2 (right) -->
+                        <RadioButton x:Name="Tx1Selector" Grid.Row="0" Grid.Column="0" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx1 for next transmission" 
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="0"/>
+                        <TextBox x:Name="Tx1Text" Grid.Row="0" Grid.Column="1" Style="{StaticResource TxMsgTextBox}"/>
+                        <RadioButton x:Name="Tx2Selector" Grid.Row="0" Grid.Column="2" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx2 for next transmission"
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="1"/>
+                        <TextBox x:Name="Tx2Text" Grid.Row="0" Grid.Column="3" Style="{StaticResource TxMsgTextBox}"/>
+
+                        <!-- Row 1: Tx3 (left) | Tx4 (right) -->
+                        <RadioButton x:Name="Tx3Selector" Grid.Row="1" Grid.Column="0" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx3 for next transmission"
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="2"/>
+                        <TextBox x:Name="Tx3Text" Grid.Row="1" Grid.Column="1" Style="{StaticResource TxMsgTextBox}"/>
+                        <RadioButton x:Name="Tx4Selector" Grid.Row="1" Grid.Column="2" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx4 for next transmission"
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="3"/>
+                        <TextBox x:Name="Tx4Text" Grid.Row="1" Grid.Column="3" Style="{StaticResource TxMsgTextBox}"/>
+
+                        <!-- Row 2: Tx5 (left) | Tx6 (right) -->
+                        <RadioButton x:Name="Tx5Selector" Grid.Row="2" Grid.Column="0" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx5 for next transmission"
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="4"/>
+                        <TextBox x:Name="Tx5Text" Grid.Row="2" Grid.Column="1" Style="{StaticResource TxMsgTextBox}"/>
+                        <RadioButton x:Name="Tx6Selector" Grid.Row="2" Grid.Column="2" Style="{StaticResource TxMsgSelectorButton}"
+                                     ToolTip="Click to manually select Tx6 for next transmission"
+                                     Checked="TxSelector_Checked" Unchecked="TxSelector_Unchecked" Tag="5"/>
+                        <TextBox x:Name="Tx6Text" Grid.Row="2" Grid.Column="3" Style="{StaticResource TxMsgTextBox}"/>
                     </Grid>
                 </StackPanel>
             </Grid>

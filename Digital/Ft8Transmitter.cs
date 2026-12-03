@@ -66,6 +66,29 @@ public sealed class Ft8Transmitter : IDisposable
         return slot;
     }
 
+    /// <summary>
+    /// Get the leading silence duration (seconds) in the padded slot audio.
+    /// This is the time from audio start to the actual signal start.
+    /// </summary>
+    public static double GetLeadingSilenceSeconds(
+        string message,
+        Ft8Protocol protocol,
+        int sampleRate = 48000)
+    {
+        byte[] tones = Ft8Encoder.Encode(message, protocol);
+        if (tones.Length == 0) return 0;
+
+        double symbolPeriod = protocol == Ft8Protocol.Ft8 ? 0.160 : 0.048;
+        double slotSeconds = protocol == Ft8Protocol.Ft8 ? 15.0 : 7.5;
+
+        int nSpsym = (int)(0.5 + sampleRate * symbolPeriod);
+        int waveSamples = tones.Length * nSpsym;
+        int slotSamples = (int)(0.5 + sampleRate * slotSeconds);
+        int silence = Math.Max(0, (slotSamples - waveSamples) / 2);
+
+        return (double)silence / sampleRate;
+    }
+
     /// <summary>Synthesise the modulated part of a transmission (no silence padding).</summary>
     private static float[] SynthGfsk(
         byte[] tones,

@@ -7,6 +7,10 @@ namespace FtxDigitalConsole.Digital;
 /// Captures the radio's receive audio and feeds complete FT8/FT4 slots to the
 /// native C# decoder. Audio is captured at 48 kHz and decimated to the 12 kHz
 /// rate the decoder expects. Decoding runs off the UI thread.
+/// 
+/// CRITICAL: Slots are synchronized to UTC 15-second boundaries (FT8) or
+/// 7.5-second boundaries (FT4). The first slot starts at the next period
+/// boundary after Start() is called.
 /// </summary>
 public sealed class DigitalModeEngine : IDisposable
 {
@@ -21,6 +25,12 @@ public sealed class DigitalModeEngine : IDisposable
     private bool _disposed;
     private long _slotsDecoded;
 
+    // UTC synchronization
+    private long _slotStartTicksUtc;      // UTC ticks when current slot window started
+    private long _samplesPerSlot;         // samples per slot at 48kHz
+    private long _samplesPerPeriod;       // samples per TX/RX period (same as slot)
+    private bool _waitingForSync = true;  // true until first period boundary
+
     public event Action<IReadOnlyList<Ft8DecodeResult>>? DecodesReady;
     public event Action<string>? Log;
     /// <summary>One completed slot: slot number, decode count, input RMS in dBFS
@@ -31,7 +41,6 @@ public sealed class DigitalModeEngine : IDisposable
     public Ft8Protocol Protocol => _protocol;
     public int SampleRate => 48_000;
 
-    private int SamplesPerSlot => (int)(SampleRate * SlotSeconds);
     private double SlotSeconds => _protocol == Ft8Protocol.Ft8 ? 15.0 : 7.5;
 
     public void SetUiDispatcher(Action<Action> ui) => _ui = ui;
@@ -41,6 +50,13 @@ public sealed class DigitalModeEngine : IDisposable
         Stop();
         _protocol = protocol;
         _dialHz = dialHz;
+        _slotsDecoded = 0;
+        _waitingForSync = true;
+
+        // Calculate samples per slot/period at 48kHz
+        _samplesPerSlot = (long)(SampleRate * SlotSeconds);
+        _samplesPerPeriod = _samplesPerSlot;
+
         lock (_gate)
         {
             _samples.Clear();
@@ -55,7 +71,22 @@ public sealed class DigitalModeEngine : IDisposable
         _input.DataAvailable += OnDataAvailable;
         _input.StartRecording();
         _running = true;
+        
+        // Compute when the next UTC period boundary occurs
+        RecomputeSlotStartTicks();
+        
         Log?.Invoke($"FT8/FT4 decoder started on {AudioEngine.InputDevices().ElementAtOrDefault(deviceIndex) ?? "input " + deviceIndex}");
+        Log?.Invoke($"Slot sync: {SlotSeconds}s periods, waiting for UTC boundary...");
+    }
+
+    private void RecomputeSlotStartTicks()
+    {
+        // Calculate ticks of the next UTC period boundary (00, 15, 30, 45 for FT8)
+        long periodTicks = (long)(TimeSpan.TicksPerSecond * SlotSeconds);
+        long nowTicks = DateTime.UtcNow.Ticks;
+        long ticksSinceEpoch = nowTicks % (24 * 60 * 60 * TimeSpan.TicksPerSecond); // ticks since midnight UTC
+        long nextBoundary = ((ticksSinceEpoch / periodTicks) + 1) * periodTicks;
+        _slotStartTicksUtc = nowTicks - ticksSinceEpoch + nextBoundary;
     }
 
     public void Stop()
@@ -89,21 +120,38 @@ public sealed class DigitalModeEngine : IDisposable
                 _samples.Add((short)(e.Buffer[i * 2] | (e.Buffer[i * 2 + 1] << 8)));
             }
 
-            int needed = SamplesPerSlot;
-            while (_samples.Count >= needed && !_decoding)
+            // Check if we've crossed a UTC period boundary
+            long nowTicks = DateTime.UtcNow.Ticks;
+            if (_waitingForSync && nowTicks >= _slotStartTicksUtc)
             {
-                var slot = new short[needed];
-                _samples.CopyTo(0, slot, 0, needed);
-                _samples.RemoveRange(0, needed);
-                _decoding = true;
-                var protocol = _protocol;
-                long dial = _dialHz;
-                _ = Task.Run(() => DecodeSlot(slot, protocol, dial));
+                // First boundary reached - discard any pre-boundary samples
+                _samples.Clear();
+                _waitingForSync = false;
+                Log?.Invoke($"UTC sync acquired at {DateTime.UtcNow:HH:mm:ss.fff}");
+            }
+
+            if (!_waitingForSync)
+            {
+                while (_samples.Count >= _samplesPerSlot && !_decoding)
+                {
+                    var slot = new short[_samplesPerSlot];
+                    _samples.CopyTo(0, slot, 0, (int)_samplesPerSlot);
+                    _samples.RemoveRange(0, (int)_samplesPerSlot);
+                    _decoding = true;
+                    
+                    // Capture the exact UTC start time of this slot
+                    long slotStartTicks = _slotStartTicksUtc;
+                    _slotStartTicksUtc += _samplesPerPeriod * TimeSpan.TicksPerSecond / SampleRate;
+                    
+                    var protocol = _protocol;
+                    long dial = _dialHz;
+                    _ = Task.Run(() => DecodeSlot(slot, protocol, dial, slotStartTicks));
+                }
             }
         }
     }
 
-    private void DecodeSlot(short[] pcm, Ft8Protocol protocol, long dialHz)
+    private void DecodeSlot(short[] pcm, Ft8Protocol protocol, long dialHz, long slotStartTicksUtc)
     {
         long slotNumber = Interlocked.Increment(ref _slotsDecoded);
         double sumSquares = 0;
@@ -116,6 +164,9 @@ public sealed class DigitalModeEngine : IDisposable
         double rmsDb = 20.0 * Math.Log10(Math.Sqrt(sumSquares / pcm.Length) + 1e-9);
         float[] analysis = Decimate(pcm);
         double peakHz = PeakFrequency(analysis);
+
+        // Convert slot start ticks to DateTime
+        DateTime slotStartUtc = new DateTime(slotStartTicksUtc, DateTimeKind.Utc);
 
         try
         {
@@ -152,6 +203,7 @@ public sealed class DigitalModeEngine : IDisposable
                     TimeSec = item.TimeSec,
                     Protocol = protocol,
                     ReceivedAt = DateTime.UtcNow,
+                    SlotStartUtc = slotStartUtc,
                     RowKind = rowKind
                 });
             }

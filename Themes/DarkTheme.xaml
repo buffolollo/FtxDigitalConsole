@@ -9,6 +9,7 @@
     <Color x:Key="TextColor">#FFE6EDF3</Color>
     <Color x:Key="MutedColor">#FF8B98A9</Color>
     <Color x:Key="DangerColor">#FFF87171</Color>
+    <Color x:Key="BorderColorSoft">#FF2A3550</Color>
 
     <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}"/>
     <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}"/>
@@ -18,7 +19,7 @@
     <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}"/>
     <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}"/>
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}"/>
-    <SolidColorBrush x:Key="BorderBrushSoft" Color="#FF2A3550"/>
+    <SolidColorBrush x:Key="BorderBrushSoft" Color="{StaticResource BorderColorSoft}"/>
 
     <Style x:Key="BaseText" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>

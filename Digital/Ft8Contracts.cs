@@ -32,6 +32,8 @@ public sealed class Ft8DecodeResult
     public double TimeSec { get; set; }
     public Ft8Protocol Protocol { get; set; }
     public DateTime ReceivedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>UTC time when this slot's receive window started (for time synchronization).</summary>
+    public DateTime SlotStartUtc { get; set; }
     /// <summary>Used for WSJT-X-like row highlighting: CQ, QSO, 73 or OTHER.</summary>
     public string RowKind { get; set; } = "OTHER";
     /// <summary>True when the message contains my callsign (green highlight).</summary>

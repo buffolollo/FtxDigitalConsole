@@ -10,6 +10,26 @@ using FtxDigitalConsole.Digital;
 namespace FtxDigitalConsole;
 
 /// <summary>
+/// Attached properties for Tx message active state tracking.
+/// </summary>
+public static class TxMessageProperties
+{
+    public static readonly DependencyProperty IsActiveTxProperty =
+        DependencyProperty.RegisterAttached("IsActiveTx", typeof(bool), typeof(TxMessageProperties),
+            new PropertyMetadata(false));
+
+    public static readonly DependencyProperty IsManualSelectProperty =
+        DependencyProperty.RegisterAttached("IsManualSelect", typeof(bool), typeof(TxMessageProperties),
+            new PropertyMetadata(false));
+
+    public static bool GetIsActiveTx(DependencyObject obj) => (bool)obj.GetValue(IsActiveTxProperty);
+    public static void SetIsActiveTx(DependencyObject obj, bool value) => obj.SetValue(IsActiveTxProperty, value);
+
+    public static bool GetIsManualSelect(DependencyObject obj) => (bool)obj.GetValue(IsManualSelectProperty);
+    public static void SetIsManualSelect(DependencyObject obj, bool value) => obj.SetValue(IsManualSelectProperty, value);
+}
+
+/// <summary>
 /// WSJT-X-style FT8/FT4 transceiver page: two decode panes, standard message
 /// generation, transmit scheduling, PTT and follow-up reply sequencing.
 /// </summary>
@@ -33,6 +53,23 @@ public partial class DigitalModeWindow : Window
     private long _frequencyHz;
     private double _rxCenterHz = 1500.0;
     private string _qsoState = "IDLE";
+
+    private string QsoState
+    {
+        get => _qsoState;
+        set
+        {
+            if (_qsoState != value)
+            {
+                var stackTrace = new System.Diagnostics.StackTrace(true);
+                var frame = stackTrace.GetFrame(1);
+                var caller = frame?.GetMethod()?.Name ?? "unknown";
+                var line = frame?.GetFileLineNumber() ?? 0;
+                AppendLog($"QSO_STATE_CHANGE: {_qsoState} -> {value} (from {caller}:{line})");
+                _qsoState = value;
+            }
+        }
+    }
     private long _slotCount;
     private double _lastInputDb = -120;
     private volatile string? _nextTxMessage;
@@ -200,75 +237,201 @@ public partial class DigitalModeWindow : Window
 
     private void FollowSequence(Ft8DecodeResult decode)
     {
-        if (!_txEnabled || AutoSeqCheck.IsChecked != true) return;
-
-        string msg = decode.Message.ToUpperInvariant();
-        // Ignore our own CQ transmissions picked up by the receiver.
-        if (msg.StartsWith($"CQ {MyCall}")) return;
-        string[] words = msg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length < 3) return;
-
-        string my = MyCall;
-        string dx = DxCallText.Text.Trim().ToUpperInvariant();
-        if (dx.Length == 0)
+        if (!_txEnabled)
         {
-            dx = ExtractCall(msg, my);
-            if (dx.Length > 0)
+            AppendLog($"AutoSeq: TX not enabled, ignoring decode");
+            return;
+        }
+        if (AutoSeqCheck.IsChecked != true)
+        {
+            AppendLog($"AutoSeq: AutoSeq checkbox not checked, ignoring decode");
+            return;
+        }
+
+        // TIME SLOT FILTER: Only process decodes from the current or immediately previous slot
+        // This prevents responding to stale decodes from wrong time slots
+        if (decode.SlotStartUtc != default)
+        {
+            double slotAgeSec = (DateTime.UtcNow - decode.SlotStartUtc).TotalSeconds;
+            double slotSec = Protocol == Ft8Protocol.Ft8 ? 15.0 : 7.5;
+            double cycleSec = slotSec * 2.0;
+            if (slotAgeSec > cycleSec + 2.0) // Allow 2 seconds grace period
             {
-                DxCallText.Text = dx;
-                DxGridText.Text = ExtractGrid(msg) ?? string.Empty;
-                GenerateStandardMessages();
+                AppendLog($"AutoSeq: Ignoring stale decode (age {slotAgeSec:F1}s > {cycleSec + 2.0}s): {decode.Message}");
+                return;
             }
         }
 
-        if (dx.Length == 0 || !msg.Contains(my) || !msg.Contains(dx)) return;
+        string msg = decode.Message.ToUpperInvariant();
+        AppendLog($"AutoSeq: Processing decode: {msg} | State: {QsoState} | DX: {DxCallText.Text} | MyCall: {MyCall}");
 
-        string last = words[^1];
-        bool plainReport = System.Text.RegularExpressions.Regex.IsMatch(last, @"^[+-]\d{2}$");
-        bool rogerReport = last.StartsWith('R') && System.Text.RegularExpressions.Regex.IsMatch(last, @"R[+-]\d{2}");
-        bool rr73 = last is "RR73" or "RRR";
-        bool signoff = last == "73";
-        bool grid = System.Text.RegularExpressions.Regex.IsMatch(last, @"^[A-R]{2}\d{2}([A-X]{2})?$");
+        // Ignore our own CQ transmissions picked up by the receiver (loopback).
+        if (msg.StartsWith($"CQ {MyCall}"))
+        {
+            AppendLog($"AutoSeq: Ignoring own CQ loopback");
+            return;
+        }
 
-        switch (_qsoState)
+        string[] words = msg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 3)
+        {
+            AppendLog($"AutoSeq: Message too short (< 3 words): {msg}");
+            return;
+        }
+
+        try
+        {
+            string my = MyCall;
+            string dx = DxCallText.Text.Trim().ToUpperInvariant();
+
+            // If no DX call set yet, try to extract from this message (reply to our CQ)
+            if (dx.Length == 0)
+            {
+                dx = ExtractCall(msg, my);
+                if (dx.Length > 0)
+                {
+                    AppendLog($"AutoSeq: Extracted DX call from reply: {dx}");
+                    DxCallText.Text = dx;
+                    DxGridText.Text = ExtractGrid(msg) ?? string.Empty;
+                    GenerateStandardMessages();
+                }
+                else
+                {
+                    AppendLog($"AutoSeq: Could not extract DX call from: {msg}");
+                }
+            }
+
+            // Verify this message is relevant to our QSO
+            if (dx.Length == 0)
+            {
+                AppendLog($"AutoSeq: No DX call set, cannot process");
+                return;
+            }
+            if (!msg.Contains(my))
+            {
+                AppendLog($"AutoSeq: Message doesn't contain my call ({my}): {msg}");
+                return;
+            }
+
+            // In CALLING state: allow messages from NEW stations replying to our CQ
+            // They won't contain the old DX call, but that's OK - we'll switch to them
+            bool isNewCaller = QsoState == "CALLING" && !msg.Contains(dx) && msg.Contains(my);
+            if (isNewCaller)
+            {
+                // Extract the new DX call from this reply to our CQ
+                string newDx = ExtractCall(msg, my);
+                if (newDx.Length > 0 && newDx != dx)
+                {
+                    AppendLog($"AutoSeq: New station {newDx} replying to CQ (was {dx}) - switching DX call");
+                    dx = newDx;
+                    DxCallText.Text = dx;
+                    DxGridText.Text = ExtractGrid(msg) ?? string.Empty;
+                    GenerateStandardMessages();
+                }
+            }
+            else if (!msg.Contains(dx))
+            {
+                // Normal case: message must contain current DX call
+                AppendLog($"AutoSeq: Message doesn't contain DX call ({dx}): {msg}");
+                return;
+            }
+
+            string last = words[^1];
+            bool plainReport = System.Text.RegularExpressions.Regex.IsMatch(last, @"^[+-]\d{2}$");
+            bool rogerReport = last.StartsWith('R') && System.Text.RegularExpressions.Regex.IsMatch(last, @"R[+-]\d{2}");
+            bool rr73 = last is "RR73" or "RRR";
+            bool signoff = last == "73";
+            bool grid = System.Text.RegularExpressions.Regex.IsMatch(last, @"^[A-R]{2}\d{2}([A-X]{2})?$");
+
+            AppendLog($"AutoSeq: Last word='{last}' plainReport={plainReport} rogerReport={rogerReport} rr73={rr73} signoff={signoff} grid={grid} | State={QsoState}");
+
+            bool stateChanged = false;
+            string? nextTx = null;
+
+            // Log state before transition for diagnostics
+            string stateBefore = QsoState;
+
+            switch (QsoState)
         {
             case "CALLING" when grid || plainReport:
+                // Station replied to our CQ with grid or report
                 DxGridText.Text = grid ? last : DxGridText.Text.Trim().ToUpperInvariant();
                 GenerateStandardMessages();
-                SetNextTx(Tx2Text.Text.Trim()); // send our report to the caller
-                _qsoState = "REPORT";
+                nextTx = Tx2Text.Text.Trim(); // send our report to the caller
+                QsoState = "REPORT";
+                stateChanged = true;
+                AppendLog($"AutoSeq: CALLING -> REPORT, will send report: {nextTx}");
+                SetNextTx(nextTx, 1); // Tx2 index = 1
                 break;
             case "REPLIED" when plainReport:
+                // We sent grid, they sent report
                 ReportText.Text = last;
                 GenerateStandardMessages();
-                SetNextTx(Tx3Text.Text.Trim());
-                _qsoState = "ROGER_REPORT";
+                nextTx = Tx3Text.Text.Trim(); // R+report
+                QsoState = "ROGER_REPORT";
+                stateChanged = true;
+                AppendLog($"AutoSeq: REPLIED -> ROGER_REPORT, will send R+report: {nextTx}");
+                SetNextTx(nextTx, 2); // Tx3 index = 2
                 break;
             case "REPORT" when plainReport:
             case "ROGER_REPORT" when rogerReport:
+                // They acknowledged our report
                 ReportText.Text = last.TrimStart('R');
                 GenerateStandardMessages();
-                SetNextTx(Tx4Text.Text.Trim());
-                _qsoState = "ROGERS";
+                nextTx = Tx4Text.Text.Trim(); // RR73
+                QsoState = "ROGERS";
+                stateChanged = true;
+                AppendLog($"AutoSeq: REPORT/ROGER_REPORT -> ROGERS, will send RR73: {nextTx}");
+                SetNextTx(nextTx, 3); // Tx4 index = 3
                 break;
             case "ROGERS" when rr73 || rogerReport || signoff:
-                SetNextTx(Tx5Text.Text.Trim());
-                _qsoState = "SIGNOFF";
+                // They sent RR73/RRR/73
+                nextTx = Tx5Text.Text.Trim(); // 73
+                QsoState = "SIGNOFF";
+                stateChanged = true;
+                AppendLog($"AutoSeq: ROGERS -> SIGNOFF, will send 73: {nextTx}");
+                SetNextTx(nextTx, 4); // Tx5 index = 4
                 break;
             case "SIGNOFF" when signoff || rr73:
-                _qsoState = "COMPLETE";
+                // QSO complete
+                QsoState = "COMPLETE";
                 AppendLog($"QSO complete with {dx} - resuming CQ.");
-                DxCallText.Text = string.Empty;
+                QsoState = "CALLING";
+                GenerateStandardMessages(); // Generate CQ message FIRST (needs dx to be non-empty for proper CQ)
+                DxCallText.Text = string.Empty; // NOW clear DX call for next QSO
                 DxGridText.Text = string.Empty;
-                _qsoState = "CALLING";
-                GenerateStandardMessages();
-                SetNextTx(Tx6Text.Text.Trim());
-                QsoStatusText.Text = "CQ: resumed";
+                nextTx = Tx6Text.Text.Trim(); // CQ
+                stateChanged = true;
+                AppendLog($"AutoSeq: SIGNOFF -> CALLING, will send CQ: {nextTx}");
+                SetNextTx(nextTx, 5); // Tx6 index = 5 (CQ)
+                break;
+            default:
+                AppendLog($"AutoSeq: No state transition for state={QsoState} last={last}");
                 break;
         }
 
-        QsoStatusText.Text = $"DX: {dx}  State: {_qsoState}";
+        // Log state transition result
+        if (stateBefore != QsoState)
+        {
+            AppendLog($"AutoSeq: STATE CHANGE {stateBefore} -> {QsoState} | nextTxIdx={_nextTxMsgIndex} | msg={nextTx}");
+        }
+        else if (!stateChanged && QsoState != "IDLE" && QsoState != "COMPLETE")
+        {
+            AppendLog($"AutoSeq: NO TRANSITION in state {QsoState} for last='{last}' (grid={grid} report={plainReport} roger={rogerReport} rr73={rr73} signoff={signoff})");
+        }
+
+        if (stateChanged && !string.IsNullOrWhiteSpace(nextTx))
+        {
+            SetNextTx(nextTx);
+        }
+
+        QsoStatusText.Text = $"DX: {dx}  State: {QsoState}";
     }
+    catch (Exception ex)
+    {
+        AppendLog($"AutoSeq: EXCEPTION - {ex.Message}");
+    }
+}
 
     private static string? ExtractGrid(string msg)
         => System.Text.RegularExpressions.Regex.Match(msg.ToUpperInvariant(), @"\b[A-R]{2}\d{2}([A-X]{2})?\b").Value is { Length: >= 4 } g ? g : null;
@@ -293,7 +456,7 @@ public partial class DigitalModeWindow : Window
             _cqMsg = Tx6Text.Text.Trim();
             _tx1Msg = _tx2Msg = _tx3Msg = _tx4Msg = _tx5Msg = string.Empty;
             QsoStatusText.Text = "CQ: None";
-            _qsoState = "IDLE";
+            // Do NOT change _qsoState here - state is managed by FollowSequence
             return;
         }
 
@@ -311,7 +474,7 @@ public partial class DigitalModeWindow : Window
         _tx4Msg = Tx4Text.Text.Trim();
         _tx5Msg = Tx5Text.Text.Trim();
 
-        QsoStatusText.Text = $"DX: {dx}  State: {_qsoState}";
+        QsoStatusText.Text = $"DX: {dx}  State: {QsoState}";
     }
 
     private static string FormatReport(string text)
@@ -322,31 +485,47 @@ public partial class DigitalModeWindow : Window
 
     /// <summary>Choose the message for the next transmit slot. The TX loop
     /// picks it up automatically; no per-message task is created.</summary>
-    private void SetNextTx(string message)
+    private void SetNextTx(string message, int msgIndex = -1)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         _nextTxMessage = message.Trim();
+        _nextTxMsgIndex = msgIndex;
         if (!_txEnabled) AppendLog("Enable TX to send the next message.");
+    }
+
+    /// <summary>Returns tuple of (message, index) for the current state.</summary>
+    private (string message, int index) GetMessageForState()
+    {
+        if (QsoState is "IDLE" or "CALLING" or "COMPLETE" || string.IsNullOrEmpty(_tx1Msg))
+            return (_cqMsg, 5); // Tx6 = CQ
+
+        return QsoState switch
+        {
+            "REPLIED" => (_tx1Msg, 0),
+            "REPORT" => (_tx2Msg, 1),
+            "ROGER_REPORT" => (_tx3Msg, 2),
+            "ROGERS" => (_tx4Msg, 3),
+            "SIGNOFF" => (_tx5Msg, 4),
+            _ => (_cqMsg, 5)
+        };
     }
 
     private string MessageForState()
     {
-        if (_qsoState is "IDLE" or "CALLING" or "COMPLETE" || string.IsNullOrEmpty(_tx1Msg))
-            return _cqMsg; // CQ
-
-        return _qsoState switch
-        {
-            "REPLIED" => _tx1Msg,
-            "REPORT" => _tx2Msg,
-            "ROGER_REPORT" => _tx3Msg,
-            "ROGERS" => _tx4Msg,
-            "SIGNOFF" => _tx5Msg,
-            _ => _cqMsg
-        };
+        return GetMessageForState().message;
     }
 
+    // Track the next message index for UI indicator
+    private int _nextTxMsgIndex = 5; // Default to CQ (Tx6)
+
     /// <summary>Continuous WSJT-X-style loop: transmit in one slot, listen in
-    /// the next. While idle it repeats CQ; QSO states select the reply message.</summary>
+    /// the next. While idle it repeats CQ; QSO states select the reply message.
+    /// 
+    /// CRITICAL: TX is synchronized to UTC slot boundaries.
+    /// FT8: even slots (0, 2, 4...) at 00, 30 seconds; odd slots (1, 3, 5...) at 15, 45 seconds.
+    /// FT4: even slots at 00, 15 seconds; odd slots at 7.5, 22.5 seconds.
+    /// Transmission starts at slot boundary + guard time for PTT/audio latency.
+    /// </summary>
     private void StartTxLoop()
     {
         StopTxLoop();
@@ -354,6 +533,14 @@ public partial class DigitalModeWindow : Window
         int deviceIndex = OutputCombo.SelectedIndex < 0 ? _outputIndex : OutputCombo.SelectedIndex;
         double slotMs = protocol == Ft8Protocol.Ft8 ? 15000.0 : 7500.0;
         double cycleMs = 2.0 * slotMs;
+
+        // PTT latency (CAT command to RF on) ~ 100-200ms
+        const double PttLatencyMs = 150.0;
+
+        // Calculate leading silence for the CQ message (typical longest message)
+        // This is the time from audio start to actual signal start
+        double leadingSilenceSec = Ft8Transmitter.GetLeadingSilenceSeconds(_cqMsg, protocol);
+        double leadingSilenceMs = leadingSilenceSec * 1000.0;
 
         _txLoopCts = new CancellationTokenSource();
         CancellationToken token = _txLoopCts.Token;
@@ -363,26 +550,101 @@ public partial class DigitalModeWindow : Window
             {
                 while (!token.IsCancellationRequested)
                 {
-                    // Align to the start of an even slot, with a small guard.
+                    // Align so SIGNAL starts at the NEXT even slot boundary.
                     double nowMs = DateTime.UtcNow.TimeOfDay.TotalMilliseconds;
-                    double delay = cycleMs - (nowMs % cycleMs) + 250.0;
-                    if (delay < 1000.0) delay += cycleMs;
-                    await Task.Delay((int)delay, token);
+
+                    // Time until next even slot boundary (TX slot start)
+                    double cycleOffset = nowMs % cycleMs;
+                    double timeToNextEvenSlot = cycleMs - cycleOffset;
+                    
+                    // Audio must start BEFORE the boundary to account for leading silence + PTT latency
+                    double audioStartOffsetMs = timeToNextEvenSlot - leadingSilenceMs - PttLatencyMs;
+                    
+                    // If we're already past the ideal audio start time, aim for the NEXT cycle
+                    if (audioStartOffsetMs < 50.0) // Need at least 50ms to schedule
+                    {
+                        audioStartOffsetMs += cycleMs;
+                    }
+
+                    await Task.Delay((int)audioStartOffsetMs, token);
                     if (token.IsCancellationRequested) return;
 
-                    string message = _nextTxMessage ?? MessageForState();
+                    // CRITICAL: Capture the TX decision on the UI thread where state is fresh.
+                    // This avoids race conditions between decode processing (UI thread) and TX scheduling (background thread).
+                    (string message, int msgIndex, bool isManual) txDecision = await DispatchAsync(() =>
+                    {
+                        if (_manualTxOverride >= 0)
+                        {
+                            return (GetTxMessage(_manualTxOverride), _manualTxOverride, true);
+                        }
+                        else
+                        {
+                            var (msg, idx) = GetMessageForState();
+                            // Diagnostic: log what state we see and what message we'll send
+                            AppendLog($"TX_LOOP: QsoState={QsoState} _nextTxMsgIndex={_nextTxMsgIndex} -> sending idx={idx} msg='{msg}'");
+                            
+                            // Safety: if we're about to send CQ but there's an active DX call and we're not in IDLE, something is wrong
+                            if (idx == 5 && DxCallText.Text.Trim().Length > 0 && QsoState != "IDLE" && QsoState != "COMPLETE")
+                            {
+                                AppendLog($"TX_LOOP: WARNING - sending CQ (idx=5) but DX call={DxCallText.Text} state={QsoState}. Forcing recovery.");
+                                // Try to recover by using the correct message for current state
+                                var (recoveryMsg, recoveryIdx) = GetMessageForState();
+                                if (recoveryIdx != 5)
+                                {
+                                    msg = recoveryMsg;
+                                    idx = recoveryIdx;
+                                    AppendLog($"TX_LOOP: Recovered -> idx={idx} msg='{msg}'");
+                                }
+                            }
+                            
+                            return (msg, idx, false);
+                        }
+                    });
+                    
+                    if (token.IsCancellationRequested) return;
+
+                    string message = txDecision.message;
+                    int msgIndex = txDecision.msgIndex;
+                    bool isManual = txDecision.isManual;
+
                     if (string.IsNullOrWhiteSpace(message)) message = _cqMsg;
                     _nextTxMessage = null;
 
-                    Dispatch(() => { StatusText.Text = $"TX: {message}"; AppendLog($"Auto TX: {message}"); });
+                    // Update UI: show active message (pulsing glow)
+                    Dispatch(() => 
+                    { 
+                        UpdateActiveTxIndicator(msgIndex, isManual);
+                        StatusText.Text = $"TX: {message}"; 
+                        AppendLog($"Auto TX: {message}"); 
+                    });
+                    
                     _transmitter.Transmit(message, protocol, deviceIndex);
+                    
                     if (token.IsCancellationRequested) return;
-                    Dispatch(() => StatusText.Text = "TX ready (listening)");
+                    
+                    // Clear active indicator after TX
+                    Dispatch(() => 
+                    { 
+                        UpdateActiveTxIndicator(-1);
+                        StatusText.Text = "TX ready (listening)"; 
+                    });
                 }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Dispatch(() => AppendLog($"TX error: {ex.Message}")); }
         });
+    }
+
+    /// <summary>Execute a function on the UI thread and return its result.</summary>
+    private Task<T> DispatchAsync<T>(Func<T> func)
+    {
+        var tcs = new TaskCompletionSource<T>();
+        Dispatch(() =>
+        {
+            try { tcs.SetResult(func()); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
+        return tcs.Task;
     }
 
     private void StopTxLoop()
@@ -392,6 +654,7 @@ public partial class DigitalModeWindow : Window
         if (cts is null) return;
         cts.Cancel();
         cts.Dispose();
+        Dispatch(() => UpdateActiveTxIndicator(-1));
     }
 
     private void ReplyToDecode(Ft8DecodeResult? decode)
@@ -405,8 +668,8 @@ public partial class DigitalModeWindow : Window
         DxCallText.Text = dx;
         DxGridText.Text = ExtractGrid(decode.Message) ?? string.Empty;
         GenerateStandardMessages();
-        SetNextTx(Tx1Text.Text.Trim()); // grid reply when answering a CQ
-        _qsoState = "REPLIED";
+        SetNextTx(Tx1Text.Text.Trim(), 0); // Tx1 index = 0 (grid reply when answering a CQ)
+        QsoState = "REPLIED";
         QsoStatusText.Text = $"DX: {dx}  State: REPLIED";
     }
 
@@ -483,20 +746,33 @@ public partial class DigitalModeWindow : Window
                 return;
             }
             _txEnabled = true;
+            _manualTxOverride = -1; // Clear manual override when enabling TX
             EnableTxButton.Content = "TX ENABLED";
             StatusText.Text = "TX loop starting";
-            if (DxCallText.Text.Trim().Length == 0) _qsoState = "CALLING";
-            _nextTxMessage = DxCallText.Text.Trim().Length == 0 ? Tx6Text.Text.Trim() : Tx1Text.Text.Trim();
+            if (DxCallText.Text.Trim().Length == 0) 
+            {
+                QsoState = "CALLING";
+                _nextTxMessage = Tx6Text.Text.Trim();
+                _nextTxMsgIndex = 5; // CQ
+            }
+            else
+            {
+                _nextTxMessage = Tx1Text.Text.Trim();
+                _nextTxMsgIndex = 0; // Grid reply
+            }
             StartTxLoop();
             AppendLog("Auto TX enabled - CQ every other slot, listening in between.");
         }
         else
         {
             _txEnabled = false;
+            _manualTxOverride = -1;
             EnableTxButton.Content = "ENABLE TX";
             StopTxLoop();
             _transmitter.Stop();
             StatusText.Text = "stopped";
+            // Clear all active indicators
+            UpdateActiveTxIndicator(-1);
         }
     }
 
@@ -505,8 +781,10 @@ public partial class DigitalModeWindow : Window
         StopTxLoop();
         _transmitter.Stop();
         _txEnabled = false;
+        _manualTxOverride = -1;
         EnableTxButton.Content = "ENABLE TX";
         StatusText.Text = "TX halted";
+        UpdateActiveTxIndicator(-1);
         AppendLog("TX halted.");
     }
 
@@ -539,6 +817,64 @@ public partial class DigitalModeWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    // Tx Message Selector event handlers
+    private void TxSelector_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton rb && rb.Tag is int msgIndex)
+        {
+            // Manual selection overrides auto-seq
+            _manualTxOverride = msgIndex;
+            TxMessageProperties.SetIsManualSelect(rb, true);
+            AppendLog($"Manual TX select: Tx{msgIndex + 1} ({GetTxMessage(msgIndex)})");
+        }
+    }
+
+    private void TxSelector_Unchecked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton rb)
+        {
+            TxMessageProperties.SetIsManualSelect(rb, false);
+        }
+    }
+
+    // Track manual TX override (-1 = none / auto-seq active)
+    private int _manualTxOverride = -1;
+
+    private string GetTxMessage(int index)
+    {
+        return index switch
+        {
+            0 => Tx1Text.Text,
+            1 => Tx2Text.Text,
+            2 => Tx3Text.Text,
+            3 => Tx4Text.Text,
+            4 => Tx5Text.Text,
+            5 => Tx6Text.Text,
+            _ => string.Empty
+        };
+    }
+
+    /// <summary>Update UI to show which Tx message is currently active/queued.</summary>
+    private void UpdateActiveTxIndicator(int activeIndex, bool isManual = false)
+    {
+        // Clear all active states
+        var selectors = new[] { Tx1Selector, Tx2Selector, Tx3Selector, Tx4Selector, Tx5Selector, Tx6Selector };
+        var textBoxes = new[] { Tx1Text, Tx2Text, Tx3Text, Tx4Text, Tx5Text, Tx6Text };
+
+        for (int i = 0; i < selectors.Length; i++)
+        {
+            bool isActive = (i == activeIndex);
+            TxMessageProperties.SetIsActiveTx(selectors[i], isActive);
+            TxMessageProperties.SetIsActiveTx(textBoxes[i], isActive);
+            selectors[i].IsChecked = isActive;
+            
+            if (isActive)
+            {
+                TxMessageProperties.SetIsManualSelect(selectors[i], isManual);
+            }
+        }
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
